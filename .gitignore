@@ -1,0 +1,13 @@
+# not part of the public repo (per project decision)
+gbwm-hjb-solver/tests/
+GBWM_learning_roadmap.md
+
+# python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# editor / OS
+.vscode/
+.DS_Store
