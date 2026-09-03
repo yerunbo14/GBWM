@@ -35,6 +35,18 @@ def gbm_diffusion(level: float, sigma_row: np.ndarray) -> np.ndarray:
     return level * sigma_row
 
 
+def gbm_step(level: float, mu: float, sigma_row: np.ndarray, dt: float, dW: np.ndarray) -> float:
+    """Exact GBM transition from t to t+dt for a process with constant (mu, sigma_row)
+    over the step: level(t+dt) = level(t) * exp((mu - 0.5|sigma_row|^2)dt + sigma_row.dW).
+
+    Always >= 0 (it's an exponential), unlike a level-space Euler step of the
+    same SDE, which can go negative and needs clipping -- clipping introduces
+    an upward bias (a clipped negative proposal becomes 0, which is always an
+    overstatement relative to what the true process would have done).
+    """
+    return level * np.exp((mu - 0.5 * sigma_row @ sigma_row) * dt + sigma_row @ dW)
+
+
 def risk_free_drift(r: float, B: float) -> float:
     """Eq. 2.6: dB = r B dt. Purely deterministic, no diffusion term."""
     return r * B
@@ -115,7 +127,7 @@ def state_diffusion(state: np.ndarray, pi: np.ndarray, market: MarketParams) -> 
     )
 
 
-def euler_step(
+def simulate_step(
     state: np.ndarray,
     pi: np.ndarray,
     lambda_P: float,
@@ -124,15 +136,29 @@ def euler_step(
     dt: float,
     dW: np.ndarray,
 ) -> np.ndarray:
-    """One Euler-Maruyama step of Eq. 2.10: X(t+dt) = X(t) + drift*dt + G @ dW.
+    """One step of Eq. 2.10, from t to t+dt.
+
+    Each component of X is GBM-like multiplicative growth, plus, for X_P and
+    X_R, an additive contribution flow funded by income (Eq. 2.7, 2.9). The
+    multiplicative part is simulated exactly via `gbm_step` (constant
+    coefficients over the step); the additive deposit is a simple forward
+    (Euler) increment using the start-of-step X_I. Both pieces are always
+    >= 0 by construction (kappa, nu_I <= 1, lambda_P/lambda_R >= 0, X_I >= 0),
+    so X(t+dt) is always in R^3_{>=0} (Sec 2.3.1.1) with no clipping needed.
 
     dW should be an (N+2,)-length draw with covariance dt * I (i.e.
     rng.normal(scale=sqrt(dt), size=N+2)).
     """
-    drift = state_drift(state, pi, lambda_P, lambda_R, market)
-    diffusion = state_diffusion(state, pi, market)
-    next_state = state + drift * dt + diffusion @ dW
-    return np.maximum(next_state, 0.0)  # X(t) in R^3_{>=0} (Sec 2.3.1.1)
+    X_P, X_R, X_I = state
+    pi_B = 1.0 - pi.sum()
+    portfolio_return = market.r * pi_B + pi @ market.mu
+    sigma_P_pi = pi @ market.sigma_P
+
+    X_I_next = gbm_step(X_I, market.mu_I, market.sigma_I, dt, dW)
+    X_R_next = gbm_step(X_R, market.mu_R, market.sigma_R, dt, dW) + (1 + market.kappa) * lambda_R * X_I * dt
+    X_P_next = gbm_step(X_P, portfolio_return, sigma_P_pi, dt, dW) + (1 - market.nu_I) * lambda_P * X_I * dt
+
+    return np.array([X_P_next, X_R_next, X_I_next])
 
 
 if __name__ == "__main__":

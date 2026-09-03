@@ -22,7 +22,7 @@ from typing import Callable
 
 import numpy as np
 
-from src.dynamics import euler_step
+from src.dynamics import simulate_step
 from src.params import Investor, MarketParams
 
 
@@ -52,6 +52,10 @@ def is_admissible(control: Control, market: MarketParams, tol: float = 1e-9) -> 
     lambda_C >= 0 is enforced via the Sec 2.3.1.1 requirement lambda_C in [0,1].
     """
     pi = control.pi
+    if np.any(np.isnan(pi)) or np.isnan(control.lambda_P) or np.isnan(control.lambda_R):
+        # NaN comparisons are always False (e.g. `np.nan < -tol` is False), so
+        # without this check a NaN control would silently pass every test below.
+        return False
     if np.any(pi < -tol):
         return False
     if pi.sum() > 1.0 + tol:
@@ -123,7 +127,7 @@ def simulate_path_utility(
         total_utility += np.exp(-r * t) * consumption_u(consumption_flow) * dt
 
         dW = rng.normal(scale=np.sqrt(dt), size=n_shocks)
-        state = euler_step(state, control.pi, control.lambda_P, control.lambda_R, market, dt, dW)
+        state = simulate_step(state, control.pi, control.lambda_P, control.lambda_R, market, dt, dW)
 
         if goal_idx < goals.K - 1 and (i + 1) == goal_steps[goal_idx]:
             t_k = goals.goal_times[goal_idx]

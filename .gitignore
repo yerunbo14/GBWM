@@ -1,6 +1,11 @@
 # not part of the public repo (per project decision)
 gbwm-hjb-solver/tests/
 GBWM_learning_roadmap.md
+VERIFICATION_BRIEF.md
+VERIFICATION_REPORT.md
+
+# large reproducible solver output -- regenerate via notebooks/run_full_baseline.py
+gbwm-hjb-solver/notebooks/results/
 
 # python
 __pycache__/

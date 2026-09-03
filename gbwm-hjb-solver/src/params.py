@@ -72,10 +72,14 @@ class MarketParams:
 
 
 def linear_capped_utility(target: float, weight: float):
-    """u(x) = weight * min(x / target, 1), the paper's Eq. 2.65-2.67 form."""
+    """u(x) = weight * min(x / target, 1), the paper's Eq. 2.65-2.67 form.
 
-    def u(x: float) -> float:
-        return weight * min(x / target, 1.0)
+    Uses np.minimum (not the min() builtin) so u works elementwise on arrays,
+    not just scalars -- needed for the batched node evaluation in policy_eval.py.
+    """
+
+    def u(x):
+        return weight * np.minimum(x / target, 1.0)
 
     return u
 
@@ -94,6 +98,19 @@ class GoalParams:
     def __post_init__(self) -> None:
         assert self.goal_times[-1] == self.T, "last goal time must equal the horizon T"
         assert len(self.goal_times) == len(self.goal_targets) == len(self.goal_weights)
+        if self.T <= 0:
+            raise ValueError(f"T must be > 0 (got {self.T})")
+        if any(t <= 0 for t in self.goal_times) or list(self.goal_times) != sorted(set(self.goal_times)):
+            raise ValueError(f"goal_times must be positive and strictly increasing (got {self.goal_times})")
+        if any(target <= 0 for target in self.goal_targets):
+            # a target of 0 makes u_k(x) = weight*min(x/0, 1) divide by zero (Eq 2.65-2.67)
+            raise ValueError(f"goal_targets must all be > 0 (got {self.goal_targets})")
+        if any(w < 0 for w in self.goal_weights):
+            raise ValueError(f"goal_weights must be >= 0 (got {self.goal_weights})")
+        if self.consumption_target <= 0:
+            raise ValueError(f"consumption_target must be > 0 (got {self.consumption_target})")
+        if self.consumption_weight < 0:
+            raise ValueError(f"consumption_weight must be >= 0 (got {self.consumption_weight})")
 
     @property
     def K(self) -> int:
